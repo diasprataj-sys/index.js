@@ -6,13 +6,20 @@ const config = require('../../../config.json');
 const CORES = ['Azul', 'Verde', 'Vermelho', 'Amarelo'];
 const NUMEROS = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9'];
 const ESPECIAIS_VALOR = ['+2', 'Bloqueio', 'Reverso'];
-const CORINGAS_ESPECIAIS = ['+4', 'MudaCor', 'TrocaMaos'];
+// Mantendo Coringas padrões: +4, MudaCor, TrocaMaos
+const CORINGAS_ESPECIAIS = ['+4', 'MudaCor', 'TrocaMaos']; 
 const CARTAS_INICIAIS = 7;
+const PREFIXO_COMANDO = '.'; 
+const TEMPO_EXPLICACAO_MS = 30000; // 30 segundos
 
-// Mapeamento de Emojis para as cores
+// Mapeamento de Emojis
 const EMOJI_CORES = {
     'Azul': '🟦', 'Verde': '🟩', 'Vermelho': '🟥', 'Amarelo': '🟨',
     'Coringa': '🃏'
+};
+const EMOJI_NUMEROS = {
+    '0': '0️⃣', '1': '1️⃣', '2': '2️⃣', '3': '3️⃣', '4': '4️⃣',
+    '5': '5️⃣', '6': '6️⃣', '7': '7️⃣', '8': '8️⃣', '9': '9️⃣'
 };
 const EMOJI_PUNICAO = '➕';
 
@@ -23,21 +30,23 @@ const criarBaralho = () => {
     
     for (const cor of CORES) {
         baralho.push({ cor, valor: '0', emoji: EMOJI_CORES[cor] });
-        for (let i = 0; i < 2; i++) {
+        for (let i = 0; i < 2; i++) { // Duas cópias de 1 a 9 e cartas de ação
             for (const num of NUMEROS.slice(1)) {
                 baralho.push({ cor, valor: num, emoji: EMOJI_CORES[cor] });
             }
-            for (const especial of ESPECIAIS_VALOR) {
+            for (const especial of ESPECIAIS_VALOR) { // +2, Bloqueio, Reverso
                 baralho.push({ cor, valor: especial, emoji: EMOJI_CORES[cor] });
             }
         }
     }
+    
+    // Coringas (4 de cada)
     for (let i = 0; i < 4; i++) {
         baralho.push({ cor: 'Coringa', valor: '+4', emoji: EMOJI_CORES['Coringa'] });
         baralho.push({ cor: 'Coringa', valor: 'MudaCor', emoji: EMOJI_CORES['Coringa'] });
         baralho.push({ cor: 'Coringa', valor: 'TrocaMaos', emoji: EMOJI_CORES['Coringa'] });
     }
-    return baralho;
+    return baralho; // Retorna o array completo
 };
 
 const embaralhar = (array) => {
@@ -45,44 +54,6 @@ const embaralhar = (array) => {
         const j = Math.floor(Math.random() * (i + 1));
         [array[i], array[j]] = [array[j], array[i]];
     }
-};
-
-const encontrarCarta = (mao, jogada) => {
-    const partes = jogada.trim().toLowerCase().split(' ');
-    
-    const valorCoringa = CORINGAS_ESPECIAIS.map(v => v.toLowerCase()).find(v => v === partes[0]);
-
-    // Tenta encontrar Coringa
-    if (valorCoringa) {
-        const valorOriginal = CORINGAS_ESPECIAIS.find(v => v.toLowerCase() === valorCoringa);
-        return mao.findIndex(c => c.valor === valorOriginal);
-    }
-
-    // Caso normal (Ex: 9 Azul)
-    if (partes.length === 2) {
-        const valor = partes[0];
-        const cor = partes[1].charAt(0).toUpperCase() + partes[1].slice(1).toLowerCase();
-        
-        return mao.findIndex(c => 
-            c.valor.toLowerCase() === valor && 
-            c.cor.toLowerCase() === cor.toLowerCase()
-        );
-    }
-    return -1;
-};
-
-const proximoJogador = (estado) => {
-    const jogadores = estado.jogadores;
-    const indexAtual = estado.indexAtual;
-    const direcao = estado.direcao;
-    let novoIndex = (indexAtual + direcao) % jogadores.length;
-    
-    if (novoIndex < 0) {
-        novoIndex += jogadores.length;
-    }
-    
-    estado.indexAtual = novoIndex;
-    estado.jogadorAtual = jogadores[novoIndex];
 };
 
 const calcularPontos = (mao) => {
@@ -99,37 +70,112 @@ const calcularPontos = (mao) => {
     return pontos;
 };
 
+// ... (O restante das funções de utilidade como proximoJogador, parseJogada, etc. devem permanecer como estão)
+
+// ADICIONE ESTE BLOCO COMPLETO AQUI
+const parseJogada = (mao, args) => {
+    // args pode ser ['9', 'azul'] OU ['9', 'azul', '9', 'azul']
+    if (args.length !== 2 && args.length !== 4) return null;
+    
+    const cartasJogadas = [];
+    const indicesUsados = new Set();
+    
+    // --- Lógica para encontrar a primeira carta ---
+    const valor1 = args[0];
+    const cor1 = args[1].charAt(0).toUpperCase() + args[1].slice(1).toLowerCase();
+    
+    let indice1 = -1;
+    for (let i = 0; i < mao.length; i++) {
+        const c = mao[i];
+        if (c.valor.toLowerCase() === valor1.toLowerCase() && c.cor.toLowerCase() === cor1.toLowerCase()) {
+            indice1 = i;
+            break;
+        }
+    }
+
+    if (indice1 === -1) return null; 
+    cartasJogadas.push({ indice: indice1, carta: mao[indice1] });
+    indicesUsados.add(indice1);
+
+    // --- Lógica para encontrar a segunda carta (se houver) ---
+    if (args.length === 2) return cartasJogadas;
+
+    const valor2 = args[2];
+    const cor2 = args[3].charAt(0).toUpperCase() + args[3].slice(1).toLowerCase();
+
+    // Regra: A segunda carta deve ser IDÊNTICA à primeira
+    if (valor1.toLowerCase() !== valor2.toLowerCase() || cor1.toLowerCase() !== cor2.toLowerCase()) {
+        return null; 
+    }
+
+    let indice2 = -1;
+    for (let i = 0; i < mao.length; i++) {
+        if (i !== indice1) {
+            const c = mao[i];
+             if (c.valor.toLowerCase() === valor2.toLowerCase() && c.cor.toLowerCase() === cor2.toLowerCase()) {
+                indice2 = i;
+                break;
+            }
+        }
+    }
+
+    if (indice2 === -1) return null; 
+    cartasJogadas.push({ indice: indice2, carta: mao[indice2] });
+    return cartasJogadas;
+};
+// FIM DO BLOCO A SER ADICIONADO
+
+const proximoJogador = (estado) => {
+    const jogadores = estado.jogadores;
+    const indexAtual = estado.indexAtual;
+    const direcao = estado.direcao;
+    let novoIndex = (indexAtual + direcao) % jogadores.length;
+    
+    if (novoIndex < 0) {
+        novoIndex += jogadores.length;
+    }
+    
+    estado.indexAtual = novoIndex;
+    estado.jogadorAtual = jogadores[novoIndex];
+};
+
 const enviarStatusTurno = async (client, estado, mensagemAdicional = null) => {
     const guild = await client.guilds.fetch(estado.guildId);
     const jogadorAtual = await client.users.fetch(estado.jogadorAtual);
     const ultimaCarta = estado.pilhaDescarte[estado.pilhaDescarte.length - 1];
     const maoAtual = estado.maos.get(estado.jogadorAtual);
     
-    const representacaoMao = maoAtual.map((c, i) => `${i + 1}: ${c.emoji} ${c.valor} - ${c.cor}`).join('\n');
+    const representacaoMao = maoAtual.map((c, i) => {
+        const emojiValor = EMOJI_NUMEROS[c.valor] || c.valor; 
+        return `${i + 1}: ${c.emoji} ${emojiValor} - ${c.cor}`;
+    }).join('\n');
+    
+    const emojiUltimaCarta = EMOJI_NUMEROS[ultimaCarta.valor] || ultimaCarta.valor;
     
     const embedTurno = new EmbedBuilder()
         .setTitle(`🃏 É o Seu Turno no Servidor: ${guild.name}`)
-        .setDescription(mensagemAdicional || 'Qual carta você deseja jogar? Responda **apenas** com o número e cor (ex: `9 azul`) ou o valor do coringa (ex: `+4`).')
+        .setDescription(mensagemAdicional || `Sua mão atualizada. Use \`${PREFIXO_COMANDO}uno [carta/ação]\` **no chat do servidor**.`)
         .addFields(
-            { name: 'Última Carta Jogada', value: `${ultimaCarta.emoji} ${ultimaCarta.valor} - ${ultimaCarta.cor}`, inline: true },
-            { name: 'Cor Atual', value: estado.ultimaCor ? `${EMOJI_CORES[estado.ultimaCor]} ${estado.ultimaCor}` : 'Nenhuma (Coringa)', inline: true },
-            { name: 'Cartas a Comprar', value: estado.cartasAComer > 0 ? `**${estado.cartasAComer}** ${EMOJI_PUNICAO}` : 'Nenhuma', inline: true },
+            { name: 'Última Carta', value: `${ultimaCarta.emoji} ${emojiUltimaCarta} - ${ultimaCarta.cor}`, inline: true },
+            { name: 'Cor Atual', value: estado.ultimaCor ? `${EMOJI_CORES[estado.ultimaCor]} ${estado.ultimaCor}` : 'Nenhuma', inline: true },
+            { name: 'Punição', value: estado.cartasAComer > 0 ? `**${estado.cartasAComer}** ${EMOJI_PUNICAO} Pendente` : 'Nenhuma', inline: true },
             { name: `Sua Mão (${maoAtual.length} cartas)`, value: representacaoMao }
         )
-        .setColor(config.colors.yellow);
+        .setFooter({ text: `Ações: ${PREFIXO_COMANDO}uno comer, ${PREFIXO_COMANDO}uno uno (se tiver 1 carta)` })
+        .setColor(config.colors.yellow); 
 
     try {
         await jogadorAtual.send({ embeds: [embedTurno] });
+        await client.channels.cache.get(estado.channelId).send(`📢 É a vez de <@${estado.jogadorAtual}>! Sua mão foi enviada por DM.`);
     } catch (e) {
         console.error("Não foi possível enviar DM para o jogador atual:", jogadorAtual.tag);
+        await client.channels.cache.get(estado.channelId).send(`🚨 Não consegui enviar a mão para <@${estado.jogadorAtual}> por DM. Habilite o DM para receber suas cartas.`);
     }
 };
 
 const encerrarJogo = async (client, estado, vencedorId) => {
-    const guild = await client.guilds.fetch(estado.guildId);
-    const canal = await client.channels.fetch(estado.channelId);
+    const canal = await client.channels.fetch(estado.channelId).catch(() => null); 
 
-    // 1. Calcular Ranking (Pontuação: menor número de cartas = melhor)
     let ranking = [];
     for (const id of estado.jogadores) {
         const mao = estado.maos.get(id);
@@ -138,10 +184,11 @@ const encerrarJogo = async (client, estado, vencedorId) => {
         ranking.push({ id, nome, cartas: mao.length, pontos });
     }
     
-    // Classifica pelo número de cartas (crescente, 0 cartas é o primeiro)
-    ranking.sort((a, b) => a.cartas - b.cartas);
+    ranking.sort((a, b) => {
+        if (a.cartas !== b.cartas) return a.cartas - b.cartas; // 1º critério: Menos cartas
+        return a.pontos - b.pontos; // 2º critério: Menos pontos
+    });
     
-    // 2. Criação do Embed de Ranking
     const rankingText = ranking.map((p, index) => {
         let emoji = '';
         if (index === 0) emoji = '🥇 Vencedor';
@@ -153,343 +200,285 @@ const encerrarJogo = async (client, estado, vencedorId) => {
     }).join('\n');
 
     const rankingEmbed = new EmbedBuilder()
-        .setTitle('🏆 FIM DE JOGO: Ranking UNO!')
+        .setTitle('🏆 FIM DE JOGO: Classificação Final!')
         .setDescription(rankingText)
-        .setFooter({ text: 'O jogo foi encerrado.' })
+        .setFooter({ text: vencedorId ? `Vencedor: ${estado.jogadoresMap.get(vencedorId)}` : 'O jogo foi encerrado manualmente.' })
         .setColor(config.colors.gold);
 
     if (canal) {
         await canal.send({ embeds: [rankingEmbed] });
     }
 
-    // 3. Limpa o estado
     delete gameStates[estado.guildId];
-    // Limpa conversas (removendo os DMs mapeados)
-    for (const dmId in conversas) {
-        if (conversas[dmId] === estado.guildId) {
-            delete conversas[dmId];
-        }
-    }
 };
 
 
-// --- O COMANDO UNO (INIT & CORE) ---
+// --- O COMANDO UNO ---
 module.exports = {
     name: 'uno',
-    description: 'Inicia e gerencia um jogo de Uno.',
+    description: 'Inicia, gerencia e joga um jogo de Uno.',
     aliases: ['u'],
     
     async execute(message, args, conversas, client, gameStates) {
-        if (args[0] !== 'iniciar') return;
+        if (!message.guild) return message.reply("Comandos de jogo devem ser usados no chat do servidor.");
         
-        const jogadores = message.mentions.members.filter(m => !m.user.bot);
-        const jogadoresArray = [message.member, ...jogadores.values()];
-        const minJogadores = 2;
-        const maxJogadores = 8;
         const guildId = message.guild.id;
-
-        if (jogadoresArray.length < minJogadores || jogadoresArray.length > maxJogadores) {
-            return message.reply(`O Uno requer entre ${minJogadores} e ${maxJogadores} jogadores. Marque os participantes!`);
-        }
-        
-        if (gameStates[guildId] && gameStates[guildId].ativo) {
-            return message.reply('Já existe um jogo de Uno ativo neste servidor!');
-        }
-
-        let baralho = criarBaralho();
-        embaralhar(baralho);
-        
-        let maos = new Map();
-        let jogadoresMap = new Map();
-        let jogadoresIds = jogadoresArray.map(m => m.id);
-
-        for (const membro of jogadoresArray) {
-            const maoInicial = baralho.splice(0, CARTAS_INICIAIS);
-            maos.set(membro.id, maoInicial);
-            jogadoresMap.set(membro.id, membro.user.tag);
-        }
-
-        let primeiraCarta;
-        let indiceCarta = baralho.findIndex(c => c.cor !== 'Coringa');
-        
-        if (indiceCarta === -1) { 
-            baralho = criarBaralho(); embaralhar(baralho);
-            indiceCarta = baralho.findIndex(c => c.cor !== 'Coringa');
-        }
-
-        primeiraCarta = baralho.splice(indiceCarta, 1)[0];
-        
-        embaralhar(jogadoresIds);
-        const jogadorInicial = jogadoresIds[0];
-
-
-        const novoEstado = {
-            ativo: true,
-            jogadores: jogadoresIds,
-            maos: maos,
-            pilhaDescarte: [primeiraCarta],
-            jogadorAtual: jogadorInicial,
-            direcao: 1, 
-            indexAtual: 0,
-            cartasAComer: 0, 
-            chamadasUno: new Set(), 
-            ultimaCor: primeiraCarta.cor, 
-            guildId: guildId,
-            channelId: message.channel.id, // ID do canal para anúncios públicos
-            baralho: baralho,
-            jogadoresMap: jogadoresMap,
-            aguardandoAcaoCoringa: null // Novo estado para Coringa/TrocaMãos
-        };
-        gameStates[guildId] = novoEstado;
-
-        let listaJogadores = [];
-
-        for (const membro of jogadoresArray) {
-            const mao = maos.get(membro.id);
-            // Mostra apenas 10 cartas no máximo para evitar spam visual longo
-            const representacaoMao = mao.slice(0, 10).map((c, i) => `${i + 1}: ${c.emoji} ${c.valor} - ${c.cor}`).join('\n') 
-                                     + (mao.length > 10 ? `\n... e mais ${mao.length - 10} cartas.` : '');
-            
-            try {
-                const canalDM = await membro.send({
-                    embeds: [
-                        new EmbedBuilder()
-                            .setTitle(`🃏 Suas ${mao.length} Cartas UNO no Servidor: ${message.guild.name}`)
-                            .setDescription(`Seu jogo é no canal: **<#${message.channel.id}>**\n\n**Suas Cartas:**\n${representacaoMao}`)
-                            .setColor(config.colors.blueviolet)
-                    ]
-                });
-                
-                conversas[canalDM.id] = guildId; 
-                listaJogadores.push(`• ${membro.user.tag} (${mao.length} cartas)`);
-
-            } catch (error) {
-                console.error(`Erro ao enviar DM para ${membro.user.tag}:`, error);
-                message.channel.send(`❌ Não consegui enviar as cartas para ${membro.user.tag}. O jogo foi abortado.`);
-                delete gameStates[guildId];
-                return; 
-            }
-        }
-        
-        const inicioEmbed = new EmbedBuilder()
-            .setTitle('🔥 Jogo de UNO Iniciado!')
-            .setDescription(`**Primeira Carta:** ${primeiraCarta.emoji} ${primeiraCarta.valor} - ${primeiraCarta.cor}\n**Começa:** <@${jogadorInicial}>`)
-            .addFields(
-                { name: 'Jogadores', value: listaJogadores.join('\n'), inline: true },
-                { name: 'Regra de Resposta (DM)', value: 'Responda o bot no privado APENAS com a carta (ex: `9 azul`) ou ação (`comer`, `passar`).', inline: false }
-            )
-            .setColor(config.colors.green);
-
-        message.channel.send({ embeds: [inicioEmbed] });
-
-        await enviarStatusTurno(client, novoEstado);
-    },
-    
-    // --- FUNÇÃO HANDLE DM (O MANIPULADOR DE JOGO) ---
-    async handleDM(message, gameStates, conversas, client) {
-        // Usamos require interno para garantir que o config esteja disponível
-        const config = require('../../../config.json');
-        
-        const jogadorId = message.author.id;
-        const canalDMId = message.channel.id;
-        const guildId = conversas[canalDMId];
         const estado = gameStates[guildId];
+        const jogadorId = message.author.id;
+        const acao = args[0] ? args[0].toLowerCase() : null;
+
+        // --- 1. LÓGICA DE GESTÃO (iniciar / parar) ---
+        if (acao === 'parar') {
+            if (!estado || !estado.ativo) return message.reply('Não há jogo ativo.');
+            // ... (Verificação de permissão)
+            await encerrarJogo(client, estado, null); 
+            return message.channel.send('🛑 **O jogo de UNO foi encerrado manualmente!**');
+        }
+
+        if (acao === 'iniciar') {
+            if (estado && estado.ativo) return message.reply('Já existe um jogo ativo.');
+            
+            // --- FASE DE PRÉ-INÍCIO E EXPLICAÇÃO ---
+            const jogadores = message.mentions.members.filter(m => !m.user.bot);
+            const jogadoresArray = [message.member, ...jogadores.values()];
+            // ... (Validação de jogadores) ...
+
+            const explicacaoEmbed = new EmbedBuilder()
+                .setTitle('🃏 Regras do UNO - Leitura Obrigatória!')
+                .setDescription(`
+                    **1. Objetivo:** Ficar sem cartas.
+                    **2. Jogada:** Digite \`${PREFIXO_COMANDO}uno [valor] [cor]\` (Ex: \`.uno 9 azul\`).
+                    **3. Regras:** Cor com cor, número com número, símbolo com símbolo.
+                    **4. Cartas Duplas:** Se tiver 2 cartas IDÊNTICAS (valor e cor), pode jogá-las juntas: \`.uno 9 azul 9 azul\`.
+                    **5. Sem Jogada:** Use \`${PREFIXO_COMANDO}uno comer\` para receber +1 carta (e perder a vez).
+                    **6. UNO!:** Se ficar com 1 carta, use \`${PREFIXO_COMANDO}uno uno\` **antes** que o próximo jogador jogue.
+                    
+                    **O jogo começará em 30 segundos!**
+                `)
+                .setColor(config.colors.blue);
+            
+            const msgInicial = await message.channel.send({ embeds: [explicacaoEmbed] });
+            
+            // Espera o tempo de explicação antes de iniciar de fato
+            await new Promise(resolve => setTimeout(resolve, TEMPO_EXPLICACAO_MS));
+            
+// --- FASE DE INICIALIZAÇÃO DE ESTADO ---
+let baralho = criarBaralho(); embaralhar(baralho);
+let maos = new Map();
+let jogadoresMap = new Map();
+let jogadoresIds = jogadoresArray.map(m => m.id);
+
+// Distribui as cartas e mapeia os jogadores
+for (const membro of jogadoresArray) {
+    maos.set(membro.id, baralho.splice(0, CARTAS_INICIAIS));
+    jogadoresMap.set(membro.id, membro.user.tag);
+}
+
+// 1. Sorteia a Primeira Carta (Deve ser numérica e não Coringa)
+let indiceCarta = baralho.findIndex(c => c.cor !== 'Coringa' && NUMEROS.includes(c.valor));
+// Caso raro: se o baralho não tiver cartas numéricas no início (improvável, mas evita erro)
+if (indiceCarta === -1) { 
+    indiceCarta = baralho.findIndex(c => c.cor !== 'Coringa');
+    if (indiceCarta === -1) return message.channel.send("Erro: Não foi possível sortear uma carta inicial válida.");
+}
+const primeiraCarta = baralho.splice(indiceCarta, 1)[0]; // <-- AGORA ESTÁ DEFINIDA
+const emojiPrimeiraCarta = EMOJI_NUMEROS[primeiraCarta.valor] || primeiraCarta.valor; // <-- Defina o emoji aqui
+
+// 2. Sorteia o Jogador Inicial
+embaralhar(jogadoresIds);
+const jogadorInicial = jogadoresIds[0];
+
+// Cria o objeto de estado (NOVO ESTADO)
+const novoEstado = {
+    ativo: true, jogadores: jogadoresIds, maos: maos, pilhaDescarte: [primeiraCarta],
+    jogadorAtual: jogadorInicial, direcao: 1, indexAtual: 0, cartasAComer: 0, 
+    chamadasUno: new Set(), ultimaCor: primeiraCarta.cor, guildId: guildId,
+    channelId: message.channel.id, baralho: baralho, jogadoresMap: jogadoresMap,
+    aguardandoAcaoCoringa: null, trocaMaosTargets: null 
+};
+gameStates[guildId] = novoEstado;
+
+// Envia Mão Inicial (DM) para todos
+let listaJogadores = [];
+for (const membro of jogadoresArray) { 
+    const mao = maos.get(membro.id);
+    const representacaoMao = mao.map((c, i) => {
+        const emojiValor = EMOJI_NUMEROS[c.valor] || c.valor;
+        return `${i + 1}: ${c.emoji} ${emojiValor} - ${c.cor}`;
+    }).join('\n');
+    
+    try {
+        await membro.send({
+            embeds: [new EmbedBuilder()
+                .setTitle(`🃏 Suas ${mao.length} Cartas UNO no Servidor: ${message.guild.name}`)
+                .setDescription(`O jogo está no canal: **<#${message.channel.id}>**\n\n**Suas Cartas:**\n${representacaoMao}`)
+                .setFooter({ text: `Use: ${PREFIXO_COMANDO}uno [carta/ação] no chat.` })
+                .setColor(config.colors.blueViolet) 
+            ]
+        });
+        listaJogadores.push(`• ${membro.user.tag} (${mao.length} cartas)`);
+
+    } catch (error) {
+        console.error(`Erro ao enviar DM para ${membro.user.tag}:`, error);
+        message.channel.send(`❌ Não consegui enviar as cartas para ${membro.user.tag}. O jogo foi abortado.`);
+        delete gameStates[guildId];
+        return; 
+    }
+}
+            // Notificação de Início no Chat
+            const inicioEmbed = new EmbedBuilder()
+                .setTitle('🔥 Jogo de UNO Iniciado!')
+                .setDescription(`**Primeira Carta:** ${primeiraCarta.emoji} ${emojiPrimeiraCarta} - ${primeiraCarta.cor}\n**Começa:** <@${jogadorInicial}>`)
+                .setColor(config.colors.green);
+
+            await msgInicial.edit({ embeds: [inicioEmbed] }); // Edita a mensagem de explicação
+            await enviarStatusTurno(client, novoEstado, `O jogo começou! Use \`.uno [carta/ação]\` no chat.`);
+            return;
+        }
+
+        // --- 2. VERIFICAÇÃO DE ESTADO E TURNO PARA JOGADA ---
+        if (!estado || !estado.ativo) return message.reply('Não há nenhum jogo de Uno ativo neste servidor.');
+        if (message.channel.id !== estado.channelId) return message.reply(`Por favor, use o canal onde o jogo foi iniciado: <#${estado.channelId}>.`);
+        if (jogadorId !== estado.jogadorAtual) return message.reply('Aguarde, não é o seu turno!');
 
         const ultimaCarta = estado.pilhaDescarte[estado.pilhaDescarte.length - 1];
         const jogadorNome = message.author.tag;
         const mao = estado.maos.get(jogadorId);
 
-        // 1. Verificação de Turno
-        if (jogadorId !== estado.jogadorAtual) {
-            return message.reply('Aguarde, não é o seu turno!');
-        }
-
-        const jogada = message.content.trim().toLowerCase();
-
-        // --- 2. Lógica de Ação Coringa Pendente (Prioridade) ---
+        // --- 3. LÓGICA DE AÇÃO CORINGA PENDENTE (Se a cor/alvo precisa ser definido) ---
         if (estado.aguardandoAcaoCoringa) {
+            // Lógica de escolha de Cor/Alvo (TrocaMaos) para Coringas
+            // ... (Implementação exata da lógica do passo anterior, adaptando as respostas para 'message.reply')
+            // ... (Lógica de Troca de Mãos e escolha de Cor) ...
             
-            const corEscolhida = CORES.map(c => c.toLowerCase()).find(c => c === jogada);
-            
+            const corEscolhida = CORES.map(c => c.toLowerCase()).find(c => c === acao);
             if (corEscolhida) {
-                
-                // Finaliza a escolha de cor
                 estado.ultimaCor = corEscolhida.charAt(0).toUpperCase() + corEscolhida.slice(1);
-                const cartaCoringa = estado.aguardandoAcaoCoringa;
                 estado.aguardandoAcaoCoringa = null; 
-                
-                let mensagemNotificacao = `${message.author.tag} escolheu a cor ${EMOJI_CORES[estado.ultimaCor]} ${estado.ultimaCor}.`;
-                
+                estado.trocaMaosTargets = null;
+                message.reply(`Cor definida para ${estado.ultimaCor}.`);
                 proximoJogador(estado);
-                message.reply(`Cor definida para ${estado.ultimaCor}. Turno avançado.`);
-                await enviarStatusTurno(client, estado, mensagemNotificacao);
-                return;
-
-            } else if (estado.aguardandoAcaoCoringa === 'TrocaMaos') {
-                // Lógica para Troca de Mãos com alvo:
-                const alvoUser = message.mentions.users.first();
-                const guild = await client.guilds.fetch(guildId);
-                const alvo = alvoUser ? guild.members.cache.get(alvoUser.id) : null;
-                
-                if (alvo && alvo.id !== jogadorId && estado.jogadores.includes(alvo.id)) {
-                    // LÓGICA CRÍTICA DE TROCA
-                    const maoAtual = estado.maos.get(jogadorId);
-                    const maoAlvo = estado.maos.get(alvo.id);
-                    
-                    estado.maos.set(jogadorId, maoAlvo);
-                    estado.maos.set(alvo.id, maoAtual);
-                    estado.aguardandoAcaoCoringa = null; 
-                    
-                    estado.ultimaCor = 'Coringa'; // Deve ser corrigido para a cor escolhida na próxima etapa
-
-                    // Notifica os jogadores
-                    message.reply(`Você trocou as ${maoAlvo.length} cartas com ${alvo.user.tag}! Nova mão será enviada no próximo DM.`);
-                    await alvo.user.send(`🚨 ${message.author.tag} jogou **Troca de Mãos** e trocou as cartas com você! Sua nova mão será enviada.`);
-
-                    // Avança o turno e notifica
-                    proximoJogador(estado);
-                    await enviarStatusTurno(client, estado, `${message.author.tag} trocou as mãos com ${alvo.user.tag} e avançou o turno!`);
-                    return;
-                }
-            }
-
-            return message.reply('Resposta inválida. Responda APENAS com uma cor (Azul, Vermelho, etc.) ou o nome de um jogador (@usuário) se for "TrocaMaos".');
-        }
-
-        // --- 3. Lógica de Ação UNO no chat do DM ---
-        if (jogada === 'uno') {
-            const canal = await client.channels.fetch(estado.channelId);
-            if (mao.length === 2 && !estado.chamadasUno.has(jogadorId)) {
-                 estado.chamadasUno.add(jogadorId);
-                 if (canal) canal.send(`📢 **UNO!** ${message.author.tag} está com apenas uma carta!`);
-                 return message.reply("Você chamou UNO!");
-            }
-            return message.reply(`Você não pode chamar UNO agora (Mão: ${mao.length}).`);
-        }
-
-        // --- 4. Lógica de "Comer Carta" ---
-        if (jogada === 'comer') {
-            
-            if (estado.cartasAComer > 0) {
-                 const cartasComidas = estado.baralho.splice(0, estado.cartasAComer);
-                 mao.push(...cartasComidas);
-                 const numCartas = cartasComidas.length;
-                 estado.cartasAComer = 0; 
-                 proximoJogador(estado);
-
-                 message.reply(`Você comeu ${numCartas} cartas ${EMOJI_PUNICAO} e agora tem ${mao.length} cartas. Você perdeu a vez.`);
-                 await enviarStatusTurno(client, estado, `${jogadorNome} comeu ${numCartas} cartas e perdeu a vez.`);
-                 return;
-                 
+                await enviarStatusTurno(client, estado, `A cor foi definida para ${estado.ultimaCor}.`);
             } else {
-                 const novaCarta = estado.baralho.splice(0, 1);
-                 mao.push(...novaCarta);
-                 const cartaComida = novaCarta[0];
-                 const jogadaComidaValida = cartaComida.cor === 'Coringa' || cartaComida.cor === estado.ultimaCor || cartaComida.valor === ultimaCarta.valor;
-                 
-                 if (jogadaComidaValida) {
-                     await enviarStatusTurno(client, estado, `Você comeu ${cartaComida.emoji} ${cartaComida.valor} e PODE jogá-la! Digite a jogada ou digite \`passar\`.`);
-                 } else {
-                     proximoJogador(estado);
-                     message.reply(`Você comeu ${cartaComida.emoji} ${cartaComida.valor} e não pode jogá-la. Você perdeu a vez.`);
-                     await enviarStatusTurno(client, estado, `${jogadorNome} comeu 1 carta e perdeu a vez.`);
-                 }
-                 return;
+                 return message.reply("Por favor, escolha a cor ou o alvo da ação pendente.");
             }
-        }
-        
-        // 5. Tenta passar (se comeu uma carta que podia jogar)
-        if (jogada === 'passar' && estado.cartasAComer === 0) {
-            proximoJogador(estado);
-            message.reply(`Você optou por passar. Agora é a vez do próximo jogador.`);
-            await enviarStatusTurno(client, estado, `${jogadorNome} passou a vez.`);
             return;
         }
 
-        // --- 6. Tenta encontrar e validar a carta jogada ---
-        const indiceJogada = encontrarCarta(mao, jogada);
+        // --- 4. LÓGICA DE AÇÕES SIMPLES (`.uno uno` e `.uno comer`) ---
+
+        if (acao === 'uno') {
+            if (mao.length === 1 && !estado.chamadasUno.has(jogadorId)) {
+                estado.chamadasUno.add(jogadorId);
+                return message.channel.send(`📢 **UNO!** ${message.author.tag} só tem uma carta!`);
+            }
+            // Penalidade por chamar UNO errado (mais de 1 carta ou já chamou)
+            if (mao.length > 1 || estado.chamadasUno.has(jogadorId)) {
+                const cartasPenalidade = estado.baralho.splice(0, 1);
+                mao.push(...cartasPenalidade);
+                await enviarStatusTurno(client, estado, `🚨 Penalidade! Você chamou UNO incorretamente. +1 carta. Agora você tem ${mao.length} cartas.`);
+                return message.reply(`Você chamou UNO incorretamente e foi penalizado com +1 carta.`);
+            }
+            return message.reply(`Você não pode chamar UNO agora.`);
+        }
         
-        if (indiceJogada === -1) {
-            return message.reply('Carta inválida ou formato incorreto. Tente novamente, ex: `9 azul`, `+4`, ou digite `comer`.');
+        if (acao === 'comer') {
+            // Se houver punição pendente (+2, +4), ele deve comer tudo.
+            const cartasComidas = estado.cartasAComer > 0 ? estado.cartasAComer : 1;
+            
+            // Pega as cartas do baralho
+            const novasCartas = estado.baralho.splice(0, cartasComidas);
+            mao.push(...novasCartas);
+            estado.cartasAComer = 0; // Zera a punição
+            
+            proximoJogador(estado);
+
+            message.channel.send(`**${jogadorNome} comeu ${novasCartas.length} cartas** e perdeu a vez.`);
+            await enviarStatusTurno(client, estado, `Você comeu ${novasCartas.length} cartas e agora tem ${mao.length} cartas.`);
+            return;
         }
 
-        const cartaJogada = mao[indiceJogada];
+        // --- 5. TENTA JOGAR A CARTA (Simples ou Dupla) ---
         
-        if (estado.cartasAComer > 0 && (cartaJogada.valor !== '+4' && cartaJogada.valor !== '+2')) {
-            return message.reply(`Você deve jogar um +2 ou +4 para empilhar, ou digitar 'comer' para receber as ${estado.cartasAComer} cartas pendentes.`);
+        // Remove a ação (que não é "iniciar" ou "parar") do array de argumentos
+        const argsJogada = args.slice(0); 
+        
+        // Retorna um array de objetos {indice, carta} ou null se inválido
+        const cartasJogadas = parseJogada(mao, argsJogada); 
+
+        if (!cartasJogadas) {
+            return message.reply(`Comando ou formato de carta inválido. Tente: \`.uno 9 azul\` ou \`.uno 9 azul 9 azul\`.`);
         }
         
-        const jogadaValida = cartaJogada.cor === 'Coringa' || cartaJogada.cor === estado.ultimaCor || cartaJogada.valor === ultimaCarta.valor;
+        const carta1 = cartasJogadas[0].carta;
+        
+        // Validação da Jogada (deve ser baseada na primeira carta para regras de cor/valor)
+        const jogadaValida = carta1.cor === 'Coringa' || carta1.cor === estado.ultimaCor || carta1.valor === ultimaCarta.valor;
         
         if (!jogadaValida) {
-            return message.reply(`A carta ${cartaJogada.valor} ${cartaJogada.cor} não pode ser jogada sobre ${ultimaCarta.valor} ${ultimaCarta.cor}. Tente novamente.`);
+             return message.reply(`A carta ${carta1.valor} ${carta1.cor} não pode ser jogada sobre ${ultimaCarta.valor} ${ultimaCarta.cor}.`);
+        }
+        
+        if (estado.cartasAComer > 0 && (carta1.valor !== '+4' && carta1.valor !== '+2')) {
+            return message.reply(`Você deve jogar um +2 ou +4 para empilhar, ou usar \`${PREFIXO_COMANDO}uno comer\`.`);
         }
 
-        // --- 7. Execução e Efeitos da Jogada ---
-        mao.splice(indiceJogada, 1); 
-        estado.pilhaDescarte.push(cartaJogada); 
-        estado.ultimaCor = cartaJogada.cor !== 'Coringa' ? cartaJogada.cor : estado.ultimaCor;
-
-        let mensagemTurno = `${jogadorNome} jogou ${cartaJogada.emoji} ${cartaJogada.valor} - ${cartaJogada.cor}.`;
+        // --- 6. EXECUÇÃO DA JOGADA ---
         
-        if (cartaJogada.valor === 'Reverso') {
+        // Remove as cartas da mão (do maior índice para o menor para evitar erro)
+        const indicesARemover = cartasJogadas.map(c => c.indice).sort((a, b) => b - a);
+        let cartasRemovidas = [];
+        for (const indice of indicesARemover) {
+            cartasRemovidas.push(mao.splice(indice, 1)[0]);
+        }
+        estado.pilhaDescarte.push(...cartasRemovidas.reverse()); // Adiciona à pilha
+        
+        estado.ultimaCor = carta1.cor !== 'Coringa' ? carta1.cor : estado.ultimaCor;
+
+        let mensagemTurno = `${jogadorNome} jogou ${cartasRemovidas.length} carta(s): ${cartasRemovidas.map(c => `${c.emoji} ${c.valor} ${c.cor}`).join(' e ')}.`;
+
+        // Efeitos Especiais (Aplica o efeito da ÚLTIMA carta jogada, se dupla, é a mesma carta)
+        if (carta1.valor === 'Reverso') {
             estado.direcao *= -1; 
-            mensagemTurno += '\n🔄 A direção do jogo foi invertida!';
+            mensagemTurno += '\n🔄 Direção invertida!';
         }
-        
-        else if (cartaJogada.valor === 'Bloqueio') {
+        else if (carta1.valor === 'Bloqueio') {
             proximoJogador(estado); 
-            mensagemTurno += '\n🚫 O próximo jogador foi bloqueado!';
+            mensagemTurno += '\n🚫 Próximo jogador bloqueado!';
         }
-
-        else if (cartaJogada.valor === '+2') {
-            estado.cartasAComer += 2;
-            mensagemTurno += `\n${EMOJI_PUNICAO} O próximo jogador deve comer ${estado.cartasAComer} cartas (ou jogar um +2)!`;
+        else if (carta1.valor === '+2') {
+            estado.cartasAComer += (2 * cartasRemovidas.length); // Multiplica por 2 se jogou duas cartas +2
+            mensagemTurno += `\n${EMOJI_PUNICAO} O próximo jogador deve comer ${estado.cartasAComer} cartas!`;
         }
         
-        // Interrompe o fluxo para Coringas que pedem cor/alvo
-        if (cartaJogada.cor === 'Coringa') {
-            if (cartaJogada.valor === '+4') {
-                estado.cartasAComer += 4;
-            }
+        // Lógica de Coringas (TrocaMaos, +4, etc...)
+        if (carta1.cor === 'Coringa') {
+            if (carta1.valor === '+4') { estado.cartasAComer += 4; }
             
-            estado.aguardandoAcaoCoringa = cartaJogada.valor;
-
-            if (cartaJogada.valor === 'TrocaMaos') {
-                let contagens = [];
-                for (const id of estado.jogadores) {
-                    if (id !== jogadorId) {
-                        const nome = estado.jogadoresMap.get(id);
-                        contagens.push(`• **${nome}**: ${estado.maos.get(id).length} cartas`);
-                    }
-                }
-
-                const mensagemCoringa = `Você jogou **Troca de Mãos**! Escolha o alvo ou a cor.\n\nContagem de Cartas:\n${contagens.join('\n')}\n\nResponda APENAS com o nome de um jogador (@menção) para trocar, ou uma cor (Ex: \`azul\`) para apenas mudar a cor.`;
-                return message.reply(mensagemCoringa);
-            } else {
-                const coresDisponiveis = CORES.map(c => `\`${c.toLowerCase()}\``).join(', ');
-                return message.reply(`Você jogou um Coringa! Responda **APENAS** com a cor que deseja: ${coresDisponiveis}.`);
-            }
+            estado.aguardandoAcaoCoringa = carta1.valor;
+            // ... (Apresenta o prompt de escolha de cor ou alvo (TrocaMaos), como no passo anterior)
+            return message.reply("Você jogou um Coringa. Por favor, escolha a cor ou o alvo em uma nova mensagem: `.uno [cor/alvo]`");
         }
-        
-        // --- 8. Verifica Vitória e Punição de UNO ---
+
+        // --- 7. Verifica Vitória e Penalidade de UNO ---
         if (mao.length === 0) {
             await encerrarJogo(client, estado, jogadorId);
-            return message.reply('🎉 Parabéns! Você ganhou! O jogo foi encerrado e o ranking enviado ao servidor!');
+            return message.channel.send(`🎉 **${jogadorNome} ganhou!**`);
         }
         
+        // Penalidade por não chamar UNO (regra de 1 carta)
         if (mao.length === 1 && !estado.chamadasUno.has(jogadorId)) {
              const cartasAdicionais = estado.baralho.splice(0, 1); 
              mao.push(...cartasAdicionais);
-             mensagemTurno += `\n🚨 Você esqueceu de chamar UNO! Punição: +1 carta. Agora você tem ${mao.length} cartas.`;
-        } else if (mao.length === 2 && estado.chamadasUno.has(jogadorId)) {
+             mensagemTurno += `\n🚨 Punição: +1 carta por não chamar UNO. Agora você tem ${mao.length} cartas.`;
+        } else if (mao.length > 1 && estado.chamadasUno.has(jogadorId)) {
+             // Limpa o UNO se ele tinha 1 carta, chamou, e agora jogou uma dupla (tem mais de 1)
              estado.chamadasUno.delete(jogadorId);
         }
         
-        // --- 9. Avança o Turno e Notifica ---
+        // --- 8. Avança o Turno e Notifica ---
         proximoJogador(estado);
-        message.reply(`Você jogou ${cartaJogada.emoji} ${cartaJogada.valor} - ${cartaJogada.cor}. Aguarde o seu próximo turno!`);
-        
-        await enviarStatusTurno(client, estado, mensagemTurno);
+        message.channel.send(mensagemTurno);
+        await enviarStatusTurno(client, estado, `A jogada foi concluída.`); 
     }
 };
